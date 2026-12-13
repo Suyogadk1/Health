@@ -3,3 +3,11 @@ export const CHAT_LANGUAGES = [
   { code: "ta-IN", name: "Tamil / தமிழ்" }, { code: "te-IN", name: "Telugu / తెలుగు" },
   { code: "ne-NP", name: "Nepali / नेपाली" },
 ] as const;
+
+export const VOICE_SAMPLES: Record<string, string> = {
+  "en-US": "Hello, I'm here to listen. How are you today?",
+  "hi-IN": "नमस्ते। मैं आपकी बात सुनने के लिए यहाँ हूँ। आज आप कैसे हैं?",
+  "ta-IN": "வணக்கம். நான் உங்கள் பேச்சைக் கேட்க வந்திருக்கிறேன். இன்று எப்படி இருக்கிறீர்கள்?",
+  "te-IN": "నమస్కారం. మీ మాట వినడానికి నేను ఇక్కడ ఉన్నాను. ఈ రోజు ఎలా ఉన్నారు?",
+  "ne-NP": "नमस्कार। म तपाईंको कुरा सुन्न यहाँ छु। आज तपाईंलाई कस्तो छ?",
+};

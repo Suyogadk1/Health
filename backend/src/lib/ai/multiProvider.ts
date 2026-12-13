@@ -3,7 +3,29 @@ import { GeminiProvider } from "./geminiProvider";
 import { GrokProvider } from "./grokProvider";
 import { NemotronProvider } from "./nemotronProvider";
 import { MindfulProvider } from "./mindfulProvider";
-import { boundedCall, isNetlifyFunction } from "./boundedCall";
+import { failureCategory, boundedCall, isNetlifyFunction } from "./boundedCall";
+
+function configured(...values: (string | undefined)[]) {
+  return values.map(v => v?.trim()).find(v => v && !v.includes("placeholder"));
+}
+
+function chatEndpoints() {
+  const legacy = configured(process.env.GROK_API_KEY);
+  const legacyModel = configured(process.env.GROK_MODEL);
+  return [
+    {
+      id: "groq", name: "Groq Cloud",
+      apiKey: [configured(process.env.GROQ_API_KEY), legacy].find(k => k?.startsWith("gsk_")),
+      model: configured(process.env.GROQ_MODEL) ||
+        (legacy?.startsWith("gsk_") && !legacyModel?.startsWith("grok-") && legacyModel) || "openai/gpt-oss-20b",
+    },
+    {
+      id: "grok", name: "Grok (xAI)",
+      apiKey: configured(process.env.XAI_API_KEY, legacy?.startsWith("gsk_") ? undefined : legacy),
+      model: configured(process.env.XAI_MODEL) || (legacyModel?.startsWith("grok-") && legacyModel) || "grok-4.20-non-reasoning",
+    },
+  ];
+}
 
 export interface ProviderEntry {
   id: string;
@@ -47,7 +69,7 @@ export async function runProviderPool(
       }
     } catch (err: any) {
       console.warn(
-        `[runProviderPool] ${entry.name} failed (${err?.message || err}). Failing over to next provider...`
+        `[runProviderPool] ${entry.name} failed (${failureCategory(err)}). Failing over to next provider...`
       );
     }
   }
@@ -63,7 +85,7 @@ export async function runProviderPool(
 }
 
 export class MultiAIProvider implements AIProvider {
-  public readonly name = "Multi-AI Orchestrator (2x Gemini + 1x Grok + 1x NVIDIA Nemotron)";
+  public readonly name = "Multi-AI Orchestrator (Gemini, Groq, xAI, NVIDIA)";
   private providers: ProviderEntry[] = [];
   private fallback: MindfulProvider;
   private roundRobinIndex = 0;
@@ -77,7 +99,7 @@ export class MultiAIProvider implements AIProvider {
     this.providers = [];
 
     // 1. Gemini API 1 (Primary)
-    const geminiKey1 = process.env.GEMINI_API_KEY_1 || process.env.GEMINI_API_KEY;
+    const geminiKey1 = configured(process.env.GEMINI_API_KEY_1, process.env.GEMINI_API_KEY);
     const geminiModel1 = process.env.GEMINI_MODEL_1 || process.env.GEMINI_MODEL || "gemini-3.6-flash";
     const isGemini1Valid = Boolean(geminiKey1 && !geminiKey1.includes("placeholder"));
 
@@ -101,7 +123,7 @@ export class MultiAIProvider implements AIProvider {
     }
 
     // 2. Gemini API 2 (Secondary)
-    const geminiKey2 = process.env.GEMINI_API_KEY_2;
+    const geminiKey2 = configured(process.env.GEMINI_API_KEY_2);
     const geminiModel2 = process.env.GEMINI_MODEL_2 || "gemini-3.6-flash";
     const isGemini2Valid = Boolean(geminiKey2 && !geminiKey2.includes("placeholder"));
 
@@ -124,28 +146,10 @@ export class MultiAIProvider implements AIProvider {
       }
     }
 
-    // 3. Grok API (xAI)
-    const grokKey = process.env.GROK_API_KEY || process.env.XAI_API_KEY;
-    const grokModel = process.env.GROK_MODEL || "grok-2-latest";
-    const isGrokValid = Boolean(grokKey && !grokKey.includes("placeholder"));
-
-    if (isGrokValid) {
-      try {
-        const grok = new GrokProvider({
-          apiKey: grokKey,
-          model: grokModel,
-          name: grokKey!.startsWith("gsk_") ? "Groq Cloud" : "Grok (xAI)",
-        });
-        this.providers.push({
-          id: "grok",
-          name: grok.name,
-          provider: grok,
-          model: grokModel,
-          isConfigured: true,
-        });
-      } catch (err) {
-        console.warn("Failed to initialize Grok:", err);
-      }
+    for (const { id, apiKey, model, name } of chatEndpoints()) {
+      if (!apiKey) continue;
+      const provider = new GrokProvider({ apiKey, model, name });
+      this.providers.push({ id, name, provider, model, isConfigured: true });
     }
 
     // 4. NVIDIA Nemotron API (NIM) - smaller/faster variant for responsive failover chat tier
@@ -202,8 +206,8 @@ export class MultiAIProvider implements AIProvider {
     }
 
     if (strategy === "grok-first") {
-      const grok = this.providers.find((p) => p.id === "grok");
-      const others = this.providers.filter((p) => p.id !== "grok");
+      const grok = this.providers.find(p => p.id === "grok") ?? this.providers.find(p => p.id === "groq");
+      const others = this.providers.filter((p) => p !== grok);
       return grok ? [grok, ...others] : others;
     }
 
@@ -228,9 +232,8 @@ export class MultiAIProvider implements AIProvider {
   }
 
   getStatus() {
-    const geminiKey1 = process.env.GEMINI_API_KEY_1 || process.env.GEMINI_API_KEY;
-    const geminiKey2 = process.env.GEMINI_API_KEY_2;
-    const grokKey = process.env.GROK_API_KEY || process.env.XAI_API_KEY;
+    const geminiKey1 = configured(process.env.GEMINI_API_KEY_1, process.env.GEMINI_API_KEY);
+    const geminiKey2 = configured(process.env.GEMINI_API_KEY_2);
 
     const mask = (k?: string) => {
       if (!k || k.includes("placeholder")) return "Not configured (placeholder)";
@@ -255,13 +258,9 @@ export class MultiAIProvider implements AIProvider {
           configured: Boolean(geminiKey2 && !geminiKey2.includes("placeholder")),
           keyPreview: mask(geminiKey2),
         },
-        {
-          id: "grok",
-          name: "Grok (xAI)",
-          model: process.env.GROK_MODEL || "grok-2-latest",
-          configured: Boolean(grokKey && !grokKey.includes("placeholder")),
-          keyPreview: mask(grokKey),
-        },
+        ...chatEndpoints().map(({ id, name, model, apiKey }) => ({
+          id, name, model, configured: Boolean(apiKey), keyPreview: mask(apiKey),
+        })),
         {
           id: "nemotron",
           name: "NVIDIA Nemotron Nano (NIM)",

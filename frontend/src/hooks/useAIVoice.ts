@@ -12,7 +12,7 @@ export function useAIVoice() {
   const [isSupported, setIsSupported] = useState(false);
 
   useEffect(() => {
-    setIsSupported("speechSynthesis" in window);
+    setIsSupported(aiVoiceService.isSupported());
     // Initial sync
     setVoiceState(aiVoiceService.getState());
     setActiveId(aiVoiceService.getActiveId());

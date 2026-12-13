@@ -29,7 +29,7 @@ import {
 } from "lucide-react";
 import { MessageBubble } from "./MessageBubble";
 import { TypingIndicator } from "./TypingIndicator";
-import { CHAT_LANGUAGES } from "@/lib/voice/languages";
+import { CHAT_LANGUAGES, VOICE_SAMPLES } from "@/lib/voice/languages";
 import { ChatInput } from "./ChatInput";
 import { BackButton } from "@/components/navigation/BackButton";
 import { createClient } from "@/lib/supabase/client";
@@ -608,7 +608,7 @@ export function ChatWindow({
               <div className="mt-2 flex items-center justify-between">
                 <button
                   type="button"
-                  onClick={() => speak("Hello, this is MindCare. I am here to hold space for your thoughts today.", "sample-test")}
+                  onClick={() => speak(VOICE_SAMPLES[voiceSettings.language || "en-US"] ?? VOICE_SAMPLES["en-US"], "sample-test")}
                   className="inline-flex items-center gap-1 text-[11px] font-medium text-deep-sage hover:underline"
                 >
                   <Volume2 size={12} /> Test voice sample
