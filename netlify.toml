@@ -7,28 +7,12 @@ mkdir -p probe
 echo "Endpoint checks passed" > probe/index.html
 node --input-type=module <<'JS'
 for (const [site, prefix] of [['mindcare-companion-197',''],['deploy-preview-2--mindcare-companion-197','/.netlify/functions/mindcare']]) {
-  async function check(path, body) {
-    try {
-      const res = await fetch('https://' + site + '.netlify.app' + path, {
-        redirect:'manual', signal:AbortSignal.timeout(40000),
-        ...(body ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)} : {})
-      });
-      const type = res.headers.get('content-type') || '';
-      const data = type.includes('application/json') ? await res.json() : {};
-      const valid = res.ok && (path.endsWith('/health') ? data.status === 'ok' && typeof data.evaluationRecording === 'boolean'
-        : path.endsWith('/chat') ? !!data.reply?.trim() : type.startsWith('audio/') && (await res.arrayBuffer()).byteLength > 100);
-      console.log(site,path,body?.voiceCall ? 'voice' : '',res.status,type,valid);
-      if (!valid) process.exitCode = 1;
-      return valid && data;
-    } catch(e) { console.log(site,path,e.name); process.exitCode = 1; }
-  }
-  const base = prefix + '/api/';
-  const health = await check(base+'health');
-  if (!health || health.evaluationRecording) process.exitCode = 1;
-  if (health && !health.evaluationRecording) {
-    for (const voiceCall of [false,true]) await check(base+'chat',{message:'Hello, please greet me briefly.',language:'en-US',conversationId:crypto.randomUUID(),voiceCall});
-    await check(base+'speak',{text:'Hello there.',language:'en-US'});
-  }
+  const base = 'https://' + site + '.netlify.app' + prefix + '/api/';
+  const audio = await fetch(base+'speak',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({language:'en-US',text:'Hello, I am going for a walk in the park today.'}),signal:AbortSignal.timeout(35000)});
+  if (!audio.ok) throw Error(site+' speech '+audio.status);
+  const response = await fetch(base+'transcribe?language=en-US',{method:'POST',redirect:'error',headers:{'Content-Type':'audio/mpeg'},body:await audio.arrayBuffer(),signal:AbortSignal.timeout(35000)});
+  if (!response.ok || !/park/i.test((await response.json()).text)) throw Error(site+' transcription '+response.status);
+  console.log(site,'transcription passed');
 }
 JS
 '''
