@@ -60,6 +60,7 @@ Essential backend settings:
 | `PORT` | API port, default `5001` |
 | `GEMINI_API_KEY` | Gemini conversation generation and primary Nepali transcription |
 | `GEMINI_MODEL` | Primary Gemini model; defaults to the model specified in the provider implementation |
+| `GEMINI_BACKUP_MODEL` | Alternate chat model using the first available Gemini key. Defaults to `gemini-3.1-flash-lite`. Set to `off` to disable. |
 | `NEPALI_TRANSCRIPTION_MODEL` | Optional override for the audio-capable Nepali transcription model |
 | `GROQ_API_KEY` | Groq chat and Whisper transcription. Legacy `gsk_` keys in `GROK_API_KEY` also work |
 | `GROQ_MODEL` | Groq chat model, default `openai/gpt-oss-20b` |

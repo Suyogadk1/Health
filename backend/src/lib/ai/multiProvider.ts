@@ -146,6 +146,16 @@ export class MultiAIProvider implements AIProvider {
       }
     }
 
+    // A valid key can have quota for a different model. Keep this attempt
+    // inside the same deadline and before retries of the same primary model.
+    const backupKey = geminiKey1 || geminiKey2;
+    const backupModel = configured(process.env.GEMINI_BACKUP_MODEL) || "gemini-3.1-flash-lite";
+    if (backupKey && backupModel !== "off" && !this.providers.some(p => p.model === backupModel)) {
+      const name = "Gemini (alternate model)";
+      const provider = new GeminiProvider({ apiKey: backupKey, model: backupModel, name });
+      this.providers.splice(1, 0, { id: "gemini-backup", name, provider, model: backupModel, isConfigured: true });
+    }
+
     for (const { id, apiKey, model, name } of chatEndpoints()) {
       if (!apiKey) continue;
       const provider = new GrokProvider({ apiKey, model, name });
@@ -258,6 +268,9 @@ export class MultiAIProvider implements AIProvider {
           configured: Boolean(geminiKey2 && !geminiKey2.includes("placeholder")),
           keyPreview: mask(geminiKey2),
         },
+        ...this.providers.filter(p => p.id === "gemini-backup").map(({ id, name, model }) => ({
+          id, name, model, configured: true, keyPreview: mask(geminiKey1 || geminiKey2),
+        })),
         ...chatEndpoints().map(({ id, name, model, apiKey }) => ({
           id, name, model, configured: Boolean(apiKey), keyPreview: mask(apiKey),
         })),
