@@ -2,7 +2,7 @@
   command = '''
 set -e
 node --input-type=module <<'JS'
-for (const [site, prefix] of [['mindcare-companion-197','']]) {
+for (const [site, prefix] of [['deploy-preview-2--mindcare-companion-197','/.netlify/functions/mindcare']]) {
   async function check(path, body) {
     try {
       const res = await fetch('https://' + site + '.netlify.app' + path, {
