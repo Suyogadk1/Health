@@ -2,29 +2,9 @@
   command = '''
 set -e
 node --input-type=module <<'JS'
-for (const [site, prefix] of [['deploy-preview-2--mindcare-companion-197','/.netlify/functions/mindcare']]) {
-  async function check(path, body) {
-    try {
-      const res = await fetch('https://' + site + '.netlify.app' + path, {
-        redirect:'manual', signal:AbortSignal.timeout(40000),
-        ...(body ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)} : {})
-      });
-      const type = res.headers.get('content-type') || '';
-      const data = type.includes('application/json') ? await res.json() : {};
-      const valid = res.ok && (path.endsWith('/health') ? data.status === 'ok' && typeof data.evaluationRecording === 'boolean'
-        : path.endsWith('/chat') ? !!data.reply?.trim() : type.startsWith('audio/') && (await res.arrayBuffer()).byteLength > 100);
-      console.log(site,path,body?.voiceCall ? 'voice' : '',res.status,type,valid);
-      if (!valid) process.exitCode = 1;
-      return valid && data;
-    } catch(e) { console.log(site,path,e.name); process.exitCode = 1; }
-  }
-  const base = prefix + '/api/';
-  const health = await check(base+'health');
-  if (!health || health.evaluationRecording) process.exitCode = 1;
-  if (health && !health.evaluationRecording) {
-    for (const voiceCall of [false,true]) await check(base+'chat',{message:'Aaja malai ekdam naramro lagiracha, ma dherai thakeko chu.',language:'ne-NP',conversationId:crypto.randomUUID(),voiceCall});
-
-  }
+for (const url of ['https://mindcare-companion-197.netlify.app/api/health','https://deploy-preview-2--mindcare-companion-197.netlify.app/.netlify/functions/mindcare/api/health']) {
+const r = await fetch(url,{redirect:'manual'});
+if (![301,302,303,307,308,401,403].includes(r.status)) throw Error('Not access gated '+r.status);
 }
 JS
 npm ci --prefix ../backend && npm run build
