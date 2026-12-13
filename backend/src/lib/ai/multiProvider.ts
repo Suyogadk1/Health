@@ -3,7 +3,7 @@ import { GeminiProvider } from "./geminiProvider";
 import { GrokProvider } from "./grokProvider";
 import { NemotronProvider } from "./nemotronProvider";
 import { MindfulProvider } from "./mindfulProvider";
-import { boundedCall } from "./boundedCall";
+import { boundedCall, isNetlifyFunction } from "./boundedCall";
 
 export interface ProviderEntry {
   id: string;
@@ -33,10 +33,15 @@ export async function runProviderPool(
 ): Promise<GenerationResult> {
   const attempts: string[] = [];
 
+  // All retries share one deadline. Leave time for the reviewer after generation.
+  const limited = isNetlifyFunction();
+  const deadline = performance.now() + 11000;
   for (const entry of pool) {
+    const remaining = deadline - performance.now();
+    if (limited && remaining < 250) break;
     attempts.push(entry.name);
     try {
-      const reply = await boundedCall(entry.provider, messages, systemPrompt, 45000);
+      const reply = await boundedCall(entry.provider, messages, systemPrompt, limited ? Math.min(7000, remaining) : 45000);
       if (reply && reply.trim().length > 0) {
         return { reply, provider: entry.name, model: entry.model, attempts };
       }
