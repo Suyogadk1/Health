@@ -1,5 +1,26 @@
 [build]
-  command = "npm ci --prefix ../backend && (cd ../backend && node --import tsx scripts/checkLiveChat.ts) && npm run build"
+  command = '''
+set -e
+npm ci --prefix ../backend
+cd ../backend
+node --import tsx <<'JS'
+const {MultiAIProvider}=require('./src/lib/ai/multiProvider.ts');
+const {VOICE_SAMPLES}=require('../frontend/src/lib/voice/languages.ts');
+const assert=require('node:assert/strict');
+async function test(){
+  const gemini=new MultiAIProvider().getEvaluationProviders().find(p=>p.id.startsWith("gemini"));
+  assert(gemini, "Gemini unavailable");
+  const scripts=[/[a-z]/i,/[\u0900-\u097f]/,/[\u0b80-\u0bff]/,/[\u0c00-\u0c7f]/,/[\u0900-\u097f]/];
+  for(const [i,language] of ['English','Hindi','Tamil','Telugu','Nepali'].entries()){
+    const answer=await gemini.provider.generate([{role:"user",content:Object.values(VOICE_SAMPLES)[i]}],"Reply briefly with a greeting in "+language+" using its native script.",{signal:AbortSignal.timeout(7000)});
+    assert(scripts[i].test(answer),language+" script mismatch");
+  }
+}
+test().catch(()=>{console.error("Gemini multilingual check failed");process.exitCode=1});
+JS
+cd ../frontend
+npm run build
+'''
   publish = ".next"
 
 [build.environment]
