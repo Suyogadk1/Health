@@ -23,6 +23,18 @@
   package = "@netlify/plugin-nextjs"
 
 [[redirects]]
+  from = "/api/chat"
+  to = "/.netlify/functions/mindcare/api/chat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/health"
+  to = "/.netlify/functions/mindcare/api/health"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/speak"
   to = "/.netlify/functions/mindcare/api/speak"
   status = 200
