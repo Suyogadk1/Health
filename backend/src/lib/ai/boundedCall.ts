@@ -1,5 +1,10 @@
 import type { AIProvider, ChatMessage } from "./provider";
 
+// Reserve time for both safety passes and the local fallback on Netlify.
+export function isNetlifyFunction(): boolean {
+  return process.env.NETLIFY === "true" || Boolean(process.env.AWS_LAMBDA_FUNCTION_NAME);
+}
+
 /** Bound calls, cancel supported transports and always clear the timeout. */
 export async function boundedCall(provider: AIProvider, messages: ChatMessage[], system: string, timeoutMs: number): Promise<string> {
   const controller = new AbortController();
