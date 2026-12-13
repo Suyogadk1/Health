@@ -268,7 +268,7 @@ class AIVoiceService {
     this.speechRequest = new AbortController();
     this.emit({ state: "speaking", activeId: id, textSnippet: cleaned.slice(0, 50) });
     try {
-      const response = await fetch("/api/speak", {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_MINDCARE_PREFIX || ""}/api/speak`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: cleaned.slice(0, 6000), language: this.settings.language || "en-US" }),
         signal: this.speechRequest.signal,
