@@ -16,7 +16,7 @@ async function main() {
   process.env.XAI_API_KEY = "xai-test";
   process.env.NVIDIA_API_KEY = "test";
   const pool = new MultiAIProvider().getEvaluationProviders();
-  assert.deepEqual(pool.map(p => p.id), ["gemini-1","groq","grok","nemotron"]);
+  assert.deepEqual(pool.map(p => p.id), ["gemini-1","gemini-backup","groq","grok","nemotron"]);
   delete process.env.NVIDIA_API_KEY;
   process.env.NETLIFY = "true";
   const { handler } = await import("../netlify/functions/mindcare");
@@ -37,7 +37,7 @@ async function main() {
     if (path.includes("generativelanguage.googleapis.com")) {
       assert.equal(new Headers(init?.headers).get("x-goog-api-key"), "test");
       assert(!path.includes("key="));
-      if (mode === "groq") return new Response("", {status:429});
+      if (mode === "groq" || (mode === "backup" && !path.includes("gemini-3.1-flash-lite"))) return new Response("", {status:429});
       const audio = body.contents[0].parts[0].inlineData;
       const prompt = body.system_instruction.parts[0].text;
       assert(prompt.includes(expected));
@@ -78,12 +78,14 @@ async function main() {
       }
       console.log(language, "mock transcription, chat, call and narration passed");
     }
-    for (const entry of pool.slice(1)) {
+    for (const entry of pool.slice(2)) {
       const reply = await entry.provider.generate([{role:"user",content:"hello"}],"");
       assert.equal(reply,({groq:"api.groq.com",grok:"api.x.ai",nemotron:"integrate.api.nvidia.com"} as Record<string,string>)[entry.id]);
     }
-    mode="groq";
     const turn = {language:code,message:"नमस्कार",conversationId:crypto.randomUUID()};
+    mode="backup";
+    assert.equal((await post("chat",turn)).model,"gemini-3.1-flash-lite");
+    mode="groq";
     assert.equal((await post("chat",turn)).provider,"Groq Cloud");
     mode="offline";
     const fallback = await post("chat",turn);
