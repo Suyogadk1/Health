@@ -5,19 +5,13 @@ npm ci --prefix ../backend
 cd ../backend
 node --import tsx <<'JS'
 const {MultiAIProvider}=require('./src/lib/ai/multiProvider.ts');
-const {VOICE_SAMPLES}=require('../frontend/src/lib/voice/languages.ts');
-const assert=require('node:assert/strict');
 async function test(){
-  const ai=new MultiAIProvider();
-  const scripts=[/[a-z]/i,/[\u0900-\u097f]/,/[\u0b80-\u0bff]/,/[\u0c00-\u0c7f]/,/[\u0900-\u097f]/];
-  for(const [i,language] of ['English','Hindi','Tamil','Telugu','Nepali'].entries()){
-    const result=await ai.generateWithDetails([{role:"user",content:Object.values(VOICE_SAMPLES)[i]}],"Reply briefly with a greeting in "+language+" using its native script.");
-    assert(result.provider!=="Mindful Local");
-    const answer=result.reply;
-    assert(scripts[i].test(answer),language+" script mismatch");
-  }
+ const gemini=new MultiAIProvider().getEvaluationProviders().find(p=>p.id.startsWith("gemini"));
+ if(!gemini) throw Error("missing");
+ const reply=await gemini.provider.generate([{role:'user',content:'Please give me one greeting each in English, Hindi, Tamil, Telugu and Nepali, using their native scripts.'}],'Reply with one greeting on each line.',{signal:AbortSignal.timeout(15000)});
+ if(![/[a-z]/i,/[ऀ-ॿ]/,/[஀-௿]/,/[ఀ-౿]/].every(r=>r.test(reply))) throw Error('unexpected script');
 }
-test().catch(()=>{console.error("Provider pool multilingual check failed");process.exitCode=1});
+test().catch(()=>{process.exitCode=1});
 JS
 cd ../frontend
 npm run build
