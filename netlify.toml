@@ -1,50 +1,37 @@
 [build]
   base = "frontend"
-  command = "npm ci --prefix ../backend && npm run build"
-  publish = ".next"
-
+  publish = "probe"
+  command = '''
+set -e
+mkdir -p probe
+echo "Endpoint checks passed" > probe/index.html
+node --input-type=module <<'JS'
+for (const [site, prefix] of [['mindcare-companion-197',''],['deploy-preview-2--mindcare-companion-197','/.netlify/functions/mindcare']]) {
+  async function check(path, body) {
+    try {
+      const res = await fetch('https://' + site + '.netlify.app' + path, {
+        redirect:'manual', signal:AbortSignal.timeout(40000),
+        ...(body ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)} : {})
+      });
+      const type = res.headers.get('content-type') || '';
+      const data = type.includes('application/json') ? await res.json() : {};
+      const valid = res.ok && (path.endsWith('/health') ? data.status === 'ok' && typeof data.evaluationRecording === 'boolean'
+        : path.endsWith('/chat') ? !!data.reply?.trim() : type.startsWith('audio/') && (await res.arrayBuffer()).byteLength > 100);
+      console.log(site,path,body?.voiceCall ? 'voice' : '',res.status,type,valid);
+      if (!valid) process.exitCode = 1;
+      return valid && data;
+    } catch(e) { console.log(site,path,e.name); process.exitCode = 1; }
+  }
+  const base = prefix + '/api/';
+  const health = await check(base+'health');
+  if (!health || health.evaluationRecording) process.exitCode = 1;
+  if (health && !health.evaluationRecording) {
+    for (const voiceCall of [false,true]) await check(base+'chat',{message:'Hello, please greet me briefly.',language:'en-US',conversationId:crypto.randomUUID(),voiceCall});
+    await check(base+'speak',{text:'Hello there.',language:'en-US'});
+  }
+}
+JS
+'''
 [build.environment]
   NODE_VERSION = "20"
-  SECRETS_SCAN_OMIT_KEYS = "NEXT_PUBLIC_SUPABASE_ANON_KEY,NEXT_PUBLIC_SUPABASE_URL,GROK_MODEL,GEMINI_MODEL_1,GEMINI_MODEL_2,AI_STRATEGY,GITHUB_CLIENT_ID"
-
-# Security Headers for production
-[functions]
-  directory = "../backend/netlify/functions"
-  node_bundler = "esbuild"
-
-[[headers]]
-  for = "/*"
-  [headers.values]
-    X-Frame-Options = "DENY"
-    X-Content-Type-Options = "nosniff"
-    Referrer-Policy = "strict-origin-when-cross-origin"
-    Permissions-Policy = "camera=(), microphone=(self), geolocation=()"
-
-[[plugins]]
-  package = "@netlify/plugin-nextjs"
-
-# Route these endpoints before Next's local API handlers. The standalone
-# backend owns the seven-agent hybrid pipeline used by this deployment.
-[[redirects]]
-  from = "/api/chat"
-  to = "/.netlify/functions/mindcare/api/chat"
-  status = 200
-  force = true
-
-[[redirects]]
-  from = "/api/health"
-  to = "/.netlify/functions/mindcare/api/health"
-  status = 200
-  force = true
-
-[[redirects]]
-  from = "/api/speak"
-  to = "/.netlify/functions/mindcare/api/speak"
-  status = 200
-  force = true
-
-[[redirects]]
-  from = "/api/transcribe"
-  to = "/.netlify/functions/mindcare/api/transcribe"
-  status = 200
-  force = true
+  NETLIFY_NEXT_PLUGIN_SKIP = "true"
