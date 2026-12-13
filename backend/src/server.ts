@@ -69,6 +69,7 @@ app.get("/api/health", (_req, res) => {
       process.env.GEMINI_API_KEY ||
       process.env.GEMINI_API_KEY_1 ||
       process.env.GEMINI_API_KEY_2 ||
+      process.env.GROQ_API_KEY ||
       process.env.GROK_API_KEY ||
       process.env.XAI_API_KEY ||
       process.env.NVIDIA_API_KEY

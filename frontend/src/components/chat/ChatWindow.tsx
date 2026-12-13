@@ -29,7 +29,7 @@ import {
 } from "lucide-react";
 import { MessageBubble } from "./MessageBubble";
 import { TypingIndicator } from "./TypingIndicator";
-import { CHAT_LANGUAGES } from "@/lib/voice/languages";
+import { CHAT_LANGUAGES, VOICE_SAMPLES } from "@/lib/voice/languages";
 import { ChatInput } from "./ChatInput";
 import { BackButton } from "@/components/navigation/BackButton";
 import { createClient } from "@/lib/supabase/client";
@@ -148,11 +148,40 @@ export function ChatWindow({
   const [recordingChecked, setRecordingChecked] = useState(false);
   const [participantCode, setParticipantCode] = useState("");
   const [evaluationConsent, setEvaluationConsent] = useState(false);
+  const [healthAttempt, setHealthAttempt] = useState(0);
   useEffect(() => {
-    fetch("/api/health").then(r => { if (!r.ok) throw new Error("health"); return r.json(); })
-      .then(d => { setRecordingRequired(Boolean(d.evaluationRecording)); setRecordingChecked(true); })
-      .catch(() => { setError("Cannot verify the backend configuration. Please retry before sending a message."); });
-  }, []);
+    const controller = new AbortController();
+    let disposed = false;
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    async function checkBackend() {
+      try {
+        const response = await fetch(`${process.env.NEXT_PUBLIC_MINDCARE_PREFIX || ""}/api/health`, {
+          cache: "no-store", signal: controller.signal,
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json().catch(() => null);
+        if (data?.status !== "ok" || typeof data.evaluationRecording !== "boolean") {
+          throw new Error("Unexpected response. Check site access and API routing");
+        }
+        if (disposed) return;
+        setRecordingRequired(data.evaluationRecording);
+        setRecordingChecked(true);
+      } catch (err) {
+        if (disposed) return;
+        const reason = controller.signal.aborted ? "Request timed out"
+          : err instanceof Error ? err.message : "Connection failed";
+        setError(`Cannot verify the chat backend. ${reason}.`);
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+    void checkBackend();
+    return () => {
+      disposed = true;
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [healthAttempt]);
 
 
   // Cross-chat interconnection states
@@ -310,7 +339,7 @@ export function ChatWindow({
         data: { session },
       } = await supabase.auth.getSession();
 
-      const res = await fetch("/api/chat", {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_MINDCARE_PREFIX || ""}/api/chat`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -579,7 +608,7 @@ export function ChatWindow({
               <div className="mt-2 flex items-center justify-between">
                 <button
                   type="button"
-                  onClick={() => speak("Hello, this is MindCare. I am here to hold space for your thoughts today.", "sample-test")}
+                  onClick={() => speak(VOICE_SAMPLES[voiceSettings.language || "en-US"] ?? VOICE_SAMPLES["en-US"], "sample-test")}
                   className="inline-flex items-center gap-1 text-[11px] font-medium text-deep-sage hover:underline"
                 >
                   <Volume2 size={12} /> Test voice sample
@@ -791,7 +820,14 @@ export function ChatWindow({
           <MessageBubble key={m.id} message={m} />
         ))}
         {pending && <TypingIndicator />}
-        {error && <p className="text-sm text-dusty-rose text-center">{error}</p>}
+        {error && <div role="alert" className="text-sm text-dusty-rose text-center">
+          <p>{error}</p>
+          {!recordingChecked && <button type="button" className="underline" onClick={() => {
+            setError(null);
+            setHealthAttempt(attempt => attempt + 1);
+          }}>Retry connection</button>}
+        </div>}
+        {!recordingChecked && !error && <p role="status" className="text-center text-sm">Connecting to chat…</p>}
         <div ref={bottomRef} />
       </div>
 

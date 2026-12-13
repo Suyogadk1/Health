@@ -18,14 +18,14 @@ export class GrokProvider implements AIProvider {
     if (!key || key.includes("placeholder")) {
       throw new Error(`Grok/Groq API key is not configured for ${options?.name || "Grok"}`);
     }
-    this.apiKey = key;
-    this.isGroqCloud = key.startsWith("gsk_");
+    this.apiKey = key.trim();
+    this.isGroqCloud = this.apiKey.startsWith("gsk_");
     
     if (this.isGroqCloud) {
-      this.model = options?.model || process.env.GROK_MODEL || "openai/gpt-oss-20b";
+      this.model = options?.model || process.env.GROQ_MODEL || "openai/gpt-oss-20b";
       this.name = options?.name || "Groq Cloud (Fast LPU)";
     } else {
-      this.model = options?.model || process.env.GROK_MODEL || "grok-2-latest";
+      this.model = options?.model || process.env.XAI_MODEL || "grok-4.20-non-reasoning";
       this.name = options?.name || "Grok (xAI)";
     }
   }

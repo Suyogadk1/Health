@@ -60,6 +60,12 @@ chatRouter.post("/", requireAuth, async (req: AuthenticatedRequest, res: Respons
     }
     const ai = getMultiAIProvider();
     const language = { "en-US": "English", "hi-IN": "Hindi", "ta-IN": "Tamil", "te-IN": "Telugu", "ne-NP": "Nepali" }[parsed.data.language];
+    const offlineReplies: Record<string, string> = {
+      "hi-IN": "अभी एआई सेवा उपलब्ध नहीं है। मैं आपकी बात सुन रहा हूँ। आप किस बारे में बात करना चाहेंगे?",
+      "ne-NP": "अहिले एआई सेवा उपलब्ध छैन। म तपाईंको कुरा सुन्दै छु। तपाईं केबारे कुरा गर्न चाहनुहुन्छ?",
+      "ta-IN": "தற்போது ஏஐ சேவை கிடைக்கவில்லை. நான் உங்கள் பேச்சைக் கேட்கிறேன். எதைப் பற்றிப் பேச விரும்புகிறீர்கள்?",
+      "te-IN": "ప్రస్తుతం ఏఐ సేవ అందుబాటులో లేదు. నేను వింటున్నాను. మీరు దేని గురించి మాట్లాడాలనుకుంటున్నారు?",
+    };
     const key = process.env.NVIDIA_API_KEY;
     const llm = key && !key.includes("placeholder") ? new NemotronUltraProvider() : undefined;
 
@@ -68,6 +74,9 @@ chatRouter.post("/", requireAuth, async (req: AuthenticatedRequest, res: Respons
         store: memoryStoreAdapter,
         generate: async (msgs, sys) => {
           const result = await ai.generateWithDetails(msgs, sys + `\nRespond in ${language}, in its native script.` + (parsed.data.voiceCall ? "\nThis is an ongoing spoken call. Respond directly to the latest concern using the conversation history. Be concise, warm, and natural for speech, usually 2-4 sentences with one relevant follow-up question. Do not end the conversation or repeat your introduction. Preserve all safety requirements." : ""));
+          if (result.provider === "Mindful Local" && offlineReplies[parsed.data.language]) {
+            result.reply = offlineReplies[parsed.data.language];
+          }
           recordedDraft = result;
           return result;
         },

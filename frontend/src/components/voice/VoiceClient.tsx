@@ -124,7 +124,7 @@ export function VoiceClient({ isGuest = false }: { isGuest?: boolean }) {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!callActive.current || version !== callVersion.current) return;
-      const res = await fetch("/api/chat", {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_MINDCARE_PREFIX || ""}/api/chat`, {
         method: "POST",
         signal: controller.signal,
         headers: {
@@ -133,7 +133,16 @@ export function VoiceClient({ isGuest = false }: { isGuest?: boolean }) {
         },
         body: JSON.stringify({ conversationId: conversationRef.current, message: text, language: settingsRef.current.language || "en-US", voiceCall: true }),
       });
-      if (!res.ok) throw new Error("Connection failed");
+      if (!res.ok) {
+        if (!callActive.current || version !== callVersion.current) return;
+        const reason = res.status === 429 ? "Please wait before calling again."
+          : res.status === 401 || res.status === 403 ? "Please sign in again."
+          : res.status === 400 ? "Check the language and any research consent requirements in text chat."
+          : "Check the backend deployment and try again.";
+        setError(`Voice chat failed (HTTP ${res.status}). ${reason}`);
+        endCall();
+        return;
+      }
       const data = await res.json();
       if (!callActive.current || version !== callVersion.current) return;
       if (typeof data.reply !== "string" || !data.reply.trim()) throw new Error("Empty reply");

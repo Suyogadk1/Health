@@ -179,7 +179,7 @@ class AIVoiceService {
   }
 
   public isSupported(): boolean {
-    return typeof window !== "undefined" && "speechSynthesis" in window;
+    return typeof window !== "undefined" && (typeof Audio !== "undefined" || !!window.speechSynthesis);
   }
 
   public getVoices(): SpeechSynthesisVoice[] {
@@ -265,21 +265,25 @@ class AIVoiceService {
     const cleaned = cleanTextForSpeech(text);
     if (!cleaned) return;
     const version = this.speechVersion;
-    this.speechRequest = new AbortController();
+    const request = new AbortController();
+    this.speechRequest = request;
+    const timeout = setTimeout(() => request.abort(), 26000);
     this.emit({ state: "speaking", activeId: id, textSnippet: cleaned.slice(0, 50) });
     try {
-      const response = await fetch("/api/speak", {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_MINDCARE_PREFIX || ""}/api/speak`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: cleaned.slice(0, 6000), language: this.settings.language || "en-US" }),
-        signal: this.speechRequest.signal,
+        signal: request.signal,
       });
       if (!response.ok) throw new Error("Female voice service unavailable");
       const blob = await response.blob();
       if (version !== this.speechVersion) return;
+      if (!blob.size || !blob.type.startsWith("audio/")) throw new Error("Invalid speech response");
       this.audioUrl = URL.createObjectURL(blob);
       const audio = id === "voice-client-call" && this.callAudio ? this.callAudio : new Audio();
       audio.src = this.audioUrl;
       this.audio = audio;
+      audio.playbackRate = this.settings.rate ?? 1;
       audio.volume = this.settings.volume ?? 1;
       audio.onended = () => { if (version === this.speechVersion) this.stop(); };
       audio.onerror = () => {
@@ -299,6 +303,8 @@ class AIVoiceService {
         this.stop(false);
         this.emit({ state: "idle", activeId: null, error: "Female voice is temporarily unavailable for this language. Please try again." });
       }
+    } finally {
+      clearTimeout(timeout);
     }
   }
 
@@ -348,7 +354,7 @@ class AIVoiceService {
 
     try {
       if (typeof window !== "undefined" && window.speechSynthesis.paused) {
-        window.speechSynthesis.resume();
+        window.speechSynthesis?.resume();
       }
       window.speechSynthesis.speak(utterance);
     } catch (err) {
@@ -361,7 +367,7 @@ class AIVoiceService {
     if (this.audio) this.audio.pause();
     if (!this.isSupported()) return;
     if (this.state === "speaking") {
-      window.speechSynthesis.pause();
+      window.speechSynthesis?.pause();
       this.state = "paused";
       this.emit({ state: "paused", activeId: this.activeId });
     }
@@ -371,7 +377,7 @@ class AIVoiceService {
     if (this.audio) void this.audio.play();
     if (!this.isSupported()) return;
     if (this.state === "paused") {
-      window.speechSynthesis.resume();
+      window.speechSynthesis?.resume();
       this.state = "speaking";
       this.emit({ state: "speaking", activeId: this.activeId });
     }
@@ -391,7 +397,7 @@ class AIVoiceService {
         this.currentUtterance.onerror = null;
         this.currentUtterance = null;
       }
-      window.speechSynthesis.cancel();
+      window.speechSynthesis?.cancel();
     } catch {}
     this.currentChunks = [];
     this.currentChunkIndex = 0;

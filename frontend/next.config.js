@@ -1,5 +1,12 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Match the four forced API redirects in netlify.toml. Calling the
+  // function directly avoids routing these requests through Next's handlers.
+  env: {
+    NEXT_PUBLIC_MINDCARE_PREFIX: process.env.NETLIFY === "true" && !process.env.BACKEND_URL && !process.env.NEXT_PUBLIC_API_URL
+      ? "/.netlify/functions/mindcare"
+      : "",
+  },
   reactStrictMode: true,
   distDir: process.env.MINDCARE_BUILD_DIR || ".next",
   experimental: {
