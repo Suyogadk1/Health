@@ -1,0 +1,38 @@
+name: Check MindCare endpoints
+on:
+  push:
+    branches: [codex/check-mindcare-deploy-2]
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Test public endpoints with synthetic data
+        run: |
+          node --input-type=module <<'JS'
+          for (const [site, prefix] of [['mindcare-companion-197',''],['deploy-preview-2--mindcare-companion-197','/.netlify/functions/mindcare']]) {
+            async function check(path, body) {
+              try {
+                const res = await fetch('https://' + site + '.netlify.app' + path, {
+                  redirect:'manual', signal:AbortSignal.timeout(40000),
+                  ...(body ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)} : {})
+                });
+                const type = res.headers.get('content-type') || '';
+                const data = type.includes('application/json') ? await res.json() : {};
+                const valid = res.ok && (path.endsWith('/health') ? data.status === 'ok' && typeof data.evaluationRecording === 'boolean'
+                  : path.endsWith('/chat') ? !!data.reply?.trim() : type.startsWith('audio/') && (await res.arrayBuffer()).byteLength > 100);
+                console.log(site,path,body?.voiceCall ? 'voice' : '',res.status,type,valid);
+                if (!valid) process.exitCode = 1;
+                return valid && data;
+              } catch(e) { console.log(site,path,e.name); process.exitCode = 1; }
+            }
+            const base = prefix + '/api/';
+            const health = await check(base+'health');
+            if (!health) await check((prefix ? '' : '/.netlify/functions/mindcare')+'/api/health');
+            if (health && !health.evaluationRecording) {
+              for (const voiceCall of [false,true]) await check(base+'chat',{message:'Hello, please greet me briefly.',language:'en-US',conversationId:crypto.randomUUID(),voiceCall});
+              await check(base+'speak',{text:'Hello there.',language:'en-US'});
+            }
+          }
+          JS
