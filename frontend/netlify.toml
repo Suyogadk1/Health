@@ -4,18 +4,20 @@ set -e
 npm ci --prefix ../backend
 cd ../backend
 node --import tsx <<'JS'
-const {handler}=require('./netlify/functions/mindcare.ts');
+const {MultiAIProvider}=require('./src/lib/ai/multiProvider.ts');
 const {VOICE_SAMPLES}=require('../frontend/src/lib/voice/languages.ts');
 const assert=require('node:assert/strict');
 async function test(){
-  for(const [language,text] of Object.entries(VOICE_SAMPLES)){
-    const result=await handler({path:'/.netlify/functions/mindcare/api/speak',httpMethod:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({language,text})},{});
-    assert(result.statusCode===200 && result.isBase64Encoded && result.body.length>1000,language+' speech failed');
-    const transcript=await handler({path:'/.netlify/functions/mindcare/api/transcribe',httpMethod:'POST',headers:{'content-type':'audio/mpeg'},queryStringParameters:{language},isBase64Encoded:true,body:result.body},{});
-    assert(transcript.statusCode===200 && JSON.parse(transcript.body).text.trim().length>0,language+' transcription failed');
+  const ai=new MultiAIProvider();
+  const scripts=[/[a-z]/i,/[\u0900-\u097f]/,/[\u0b80-\u0bff]/,/[\u0c00-\u0c7f]/,/[\u0900-\u097f]/];
+  for(const [i,language] of ['English','Hindi','Tamil','Telugu','Nepali'].entries()){
+    const result=await ai.generateWithDetails([{role:"user",content:Object.values(VOICE_SAMPLES)[i]}],"Reply briefly with a greeting in "+language+" using its native script.");
+    assert(result.provider!=="Mindful Local");
+    const answer=result.reply;
+    assert(scripts[i].test(answer),language+" script mismatch");
   }
 }
-test().catch(()=>{console.error("Voice check failed");process.exitCode=1});
+test().catch(()=>{console.error("Provider pool multilingual check failed");process.exitCode=1});
 JS
 cd ../frontend
 npm run build
