@@ -25,6 +25,7 @@ export interface VoiceStateEvent {
   state: VoiceState;
   activeId: string | null;
   textSnippet?: string;
+  audible?: boolean;
   error?: string;
 }
 
@@ -193,8 +194,7 @@ class AIVoiceService {
    * Discovers the most soothing, natural voice available.
    * Prioritizes natural/warm English voices.
    */
-  public getBestVoice(): SpeechSynthesisVoice | null {
-    const language = this.settings.language || "en-US";
+  public getBestVoice(language = this.settings.language || "en-US"): SpeechSynthesisVoice | null {
     const voices = this.getVoices().filter(v => v.lang.split("-")[0] === language.split("-")[0]);
     if (voices.length === 0) return null;
 
@@ -247,9 +247,9 @@ class AIVoiceService {
     void audio.play().catch(() => {});
   }
 
-  public async speak(text: string, id: string = "default"): Promise<void> {
-    if (!this.isSupported()) {
-      this.emit({ state: "idle", activeId: null, error: "Speech synthesis not supported in this browser." });
+  public async speak(text: string, id: string = "default", language = this.settings.language || "en-US"): Promise<void> {
+    if (typeof Audio === "undefined") {
+      this.emit({ state: "idle", activeId: null, error: "Speech playback is not supported in this browser." });
       return;
     }
 
@@ -263,14 +263,17 @@ class AIVoiceService {
     this.stop();
 
     const cleaned = cleanTextForSpeech(text);
-    if (!cleaned) return;
+    if (!cleaned) {
+      this.emit({ state: "idle", activeId: null, error: "No speakable reply was available." });
+      return;
+    }
     const version = this.speechVersion;
     this.speechRequest = new AbortController();
     this.emit({ state: "speaking", activeId: id, textSnippet: cleaned.slice(0, 50) });
     try {
       const response = await fetch("/api/speak", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: cleaned.slice(0, 6000), language: this.settings.language || "en-US" }),
+        body: JSON.stringify({ text: cleaned.slice(0, 6000), language }),
         signal: this.speechRequest.signal,
       });
       if (!response.ok) throw new Error("Female voice service unavailable");
@@ -281,6 +284,7 @@ class AIVoiceService {
       audio.src = this.audioUrl;
       this.audio = audio;
       audio.volume = this.settings.volume ?? 1;
+      audio.onplaying = () => { if (version === this.speechVersion) this.emit({ state: "speaking", activeId: id, audible: true }); };
       audio.onended = () => { if (version === this.speechVersion) this.stop(); };
       audio.onerror = () => {
         if (version !== this.speechVersion) return;
@@ -291,10 +295,11 @@ class AIVoiceService {
     } catch {
       if (version !== this.speechVersion) return;
       // Only fall back to a known female voice in the selected language.
-      if (this.getBestVoice()) {
+      const voice = this.getBestVoice(language);
+      if (voice) {
         this.currentChunks = chunkTextIntoSentences(cleaned);
         this.currentChunkIndex = 0;
-        this.playNextChunk();
+        this.playNextChunk(voice);
       } else {
         this.stop(false);
         this.emit({ state: "idle", activeId: null, error: "Female voice is temporarily unavailable for this language. Please try again." });
@@ -302,7 +307,7 @@ class AIVoiceService {
     }
   }
 
-  private playNextChunk() {
+  private playNextChunk(voice: SpeechSynthesisVoice) {
     if (
       this.state !== "speaking" ||
       !this.activeId ||
@@ -318,13 +323,12 @@ class AIVoiceService {
     const utterance = new SpeechSynthesisUtterance(chunkText);
     this.currentUtterance = utterance; // Prevent Chromium garbage-collection audio cutoff
 
-    const voice = this.getBestVoice();
-    if (voice) {
-      utterance.voice = voice;
-      utterance.lang = voice.lang || "en-US";
-    } else {
-      utterance.lang = this.settings.language || "en-US";
-    }
+    utterance.voice = voice;
+    utterance.lang = voice.lang;
+    const version = this.speechVersion;
+    utterance.onstart = () => {
+      if (version === this.speechVersion) this.emit({ state: "speaking", activeId: this.activeId, audible: true });
+    };
 
     utterance.rate = this.settings.rate || 0.95;
     utterance.pitch = this.settings.pitch || 1.0;
@@ -333,7 +337,7 @@ class AIVoiceService {
     utterance.onend = () => {
       this.currentUtterance = null;
       this.currentChunkIndex++;
-      this.playNextChunk();
+      this.playNextChunk(voice);
     };
 
     utterance.onerror = (ev) => {
@@ -343,7 +347,7 @@ class AIVoiceService {
         console.warn("[AIVoiceService] Utterance error:", ev.error);
       }
       this.currentChunkIndex++;
-      this.playNextChunk();
+      this.playNextChunk(voice);
     };
 
     try {
@@ -381,21 +385,20 @@ class AIVoiceService {
     this.speechVersion++;
     this.speechRequest?.abort();
     this.speechRequest = null;
-    if (this.audio) { this.audio.onended = null; this.audio.onerror = null; this.audio.pause(); this.audio.src = ""; this.audio = null; }
+    if (this.audio) { this.audio.onplaying = null; this.audio.onended = null; this.audio.onerror = null; this.audio.pause(); this.audio.src = ""; this.audio = null; }
     if (this.audioUrl) URL.revokeObjectURL(this.audioUrl);
     this.audioUrl = null;
-    if (!this.isSupported()) return;
     try {
       if (this.currentUtterance) {
+        this.currentUtterance.onstart = null;
         this.currentUtterance.onend = null;
         this.currentUtterance.onerror = null;
         this.currentUtterance = null;
       }
-      window.speechSynthesis.cancel();
+      if (this.isSupported()) window.speechSynthesis.cancel();
     } catch {}
     this.currentChunks = [];
     this.currentChunkIndex = 0;
-    const prevId = this.activeId;
     this.state = "idle";
     this.activeId = null;
     if (emitIdle) this.emit({ state: "idle", activeId: null });

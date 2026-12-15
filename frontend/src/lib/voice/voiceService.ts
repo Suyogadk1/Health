@@ -1,234 +1,180 @@
 "use client";
 
 import { aiVoiceService } from "./aiVoiceService";
-import { RecordedVoiceInput } from "./recordedVoiceInput";
+import { TurnDetector, toWav } from "./callAudio";
 
-export interface VoiceServiceCallbacks {
+interface Callbacks {
+  onReady: () => void;
+  onSpeechStart: () => void;
+  onTranscribing: () => void;
   onTranscript: (text: string) => void;
   onSpeakingStart: () => void;
   onSpeakingEnd: () => void;
-  onPlaybackError: (message: string) => void;
+  onRecovering: (message: string) => void;
   onError: (message: string) => void;
-  onSilence?: () => void;
-  onListeningStart?: () => void;
-  onRecovering?: (message: string) => void;
 }
+const REPLY = "voice-client-call";
 
 export class VoiceService {
-  private recognition: any = null;
-  private listening = false;
-  private language = "en-US";
-  private silenceTimer?: ReturnType<typeof setTimeout>;
-  private turnTimer?: ReturnType<typeof setTimeout>;
-  private restartTimer?: ReturnType<typeof setTimeout>;
-  private silencePrompted = false;
-  private finalText = "";
-  private speechVersion = 0;
+  private context?: AudioContext;
+  private stream?: MediaStream;
+  private node?: AudioWorkletNode;
+  private analyser?: AnalyserNode;
+  private detector?: TurnDetector;
+  private pending?: AbortController;
   private unsubscribe?: () => void;
-  private retryCount = 0;
-  private recording?: RecordedVoiceInput;
+  private epoch = 0;
   private muted = false;
-  private playing = false;
-  setMuted(value: boolean) {
-    this.muted = value;
-    if (value) this.stopListening();
-    else if (this.playing) this.monitorPlayback();
-  }
-  private monitorPlayback() {
-    if (this.muted || !RecordedVoiceInput.supported()) return;
-    void this.recording?.start(this.language, {
-      playback: true,
-      onSpeechStart: () => {
-        if (!this.playing || this.muted) return;
-        this.cancelSpeaking();
-        // Keep this same recording, including its pre-roll, so the opening words survive.
-        this.callbacks.onListeningStart?.();
-      },
-    });
+  private audible = false;
+  private language = "en-US";
+
+  constructor(private callbacks: Callbacks) {}
+
+  getAnalyser() { return this.analyser; }
+
+  async open(language: string, sample: boolean) {
+    this.close();
+    this.language = language;
+    this.muted = false;
+    const epoch = this.epoch;
+    aiVoiceService.prepareCallPlayback();
+    // Sample prompts remain playable without recording or requesting mic permission.
+    if (sample) return;
+    if (typeof AudioContext === "undefined" || typeof AudioWorkletNode === "undefined" ||
+        !navigator.mediaDevices?.getUserMedia) {
+      this.callbacks.onError("Voice calls need a current browser and microphone access over HTTPS.");
+      return;
+    }
+    try {
+      const context = this.context = new AudioContext();
+      const resumed = context.resume();
+      const mic = navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      }).then(stream => {
+        if (this.epoch !== epoch) stream.getTracks().forEach(track => track.stop());
+        else this.stream = stream;
+        return stream;
+      });
+      const [stream] = await Promise.all([mic, resumed, context.audioWorklet.addModule("/call-microphone.js")]);
+      if (this.epoch !== epoch) return;
+      const detector = this.detector = new TurnDetector(context.sampleRate, language === "ne-NP" ? 850 : 700);
+      const node = this.node = new AudioWorkletNode(context, "mindcare-microphone");
+      this.applyMute();
+      stream.getTracks().forEach(track => track.addEventListener("ended", () => {
+        if (this.epoch === epoch) this.callbacks.onError("The microphone disconnected. Start the call again to reconnect.");
+      }));
+      node.port.onmessage = ({ data }: MessageEvent<Float32Array>) => {
+        if (this.epoch !== epoch || this.muted || this.pending) return;
+        const { onset, turn } = detector.push(data, this.audible);
+        if (onset) {
+          this.cancelSpeaking();
+          this.callbacks.onSpeechStart();
+        }
+        if (turn) void this.transcribe(turn, context.sampleRate);
+      };
+      const source = context.createMediaStreamSource(stream);
+      const analyser = this.analyser = context.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+      source.connect(node);
+      node.connect(context.destination);
+      this.callbacks.onReady();
+    } catch (error) {
+      if (this.epoch !== epoch) return;
+      this.close();
+      this.callbacks.onError(error instanceof Error && error.name === "NotAllowedError"
+        ? "Microphone access was blocked. Allow it and try again."
+        : "Could not start microphone audio. Check the microphone and try again.");
+    }
   }
 
-  constructor(private callbacks: VoiceServiceCallbacks) {
-    this.recording = new RecordedVoiceInput({
-      onReady: () => { if (!this.playing) this.callbacks.onListeningStart?.(); },
-      onSilence: () => this.callbacks.onSilence?.(),
-      onTranscript: text => this.callbacks.onTranscript(text),
-      onRecovering: message => this.callbacks.onRecovering?.(message),
-      onTranscribing: () => this.callbacks.onRecovering?.("Understanding your voice…"),
-      onError: message => this.callbacks.onError(message),
-    });
+  private applyMute() {
+    this.stream?.getTracks().forEach(track => { track.enabled = !this.muted; });
   }
-  resetSession() {
-    this.stopListening();
-    this.cancelSpeaking();
-    this.silencePrompted = false;
-    this.retryCount = 0;
-    this.recording?.reset();
+
+  setMuted(value: boolean) {
+    this.muted = value;
+    this.applyMute();
+    this.detector?.finish();
+    if (value) {
+      this.pending?.abort();
+      this.pending = undefined;
+    }
   }
-  setLanguage(language: string) { this.language = language; }
-  isSupported() {
-    return RecordedVoiceInput.supported() || (typeof window !== "undefined" && Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition));
-  }
-  private armSilence() {
-    clearTimeout(this.silenceTimer);
-    if (!this.listening || this.silencePrompted) return;
-    this.silenceTimer = setTimeout(() => {
-      if (!this.listening) return;
-      if (this.finalText.trim()) { this.finishTurn(); return; }
-      this.silencePrompted = true;
-      this.stopListening();
-      this.callbacks.onSilence?.();
-    }, 5000);
-  }
-  private finishTurn() {
-    const text = this.finalText.trim();
-    if (!this.listening || !text) return;
-    this.stopListening();
-    this.silencePrompted = false;
-    this.callbacks.onTranscript(text);
-  }
+
   submitCurrentTurn() {
-    if (this.muted || this.playing) return;
-    if (this.recording?.isRunning()) this.recording.finish();
-    else this.finishTurn();
+    if (this.pending || this.muted || !this.context) return;
+    const turn = this.detector?.finish();
+    if (turn) void this.transcribe(turn, this.context.sampleRate);
   }
-  startListening() {
-    if (this.muted || this.recording?.isRunning()) return;
-    if (RecordedVoiceInput.supported()) {
-      void this.recording?.start(this.language);
-      return;
+
+  private async transcribe(turn: Float32Array[], rate: number) {
+    const pending = this.pending = new AbortController();
+    this.callbacks.onTranscribing();
+    let text = "", error = "";
+    try {
+      const response = await fetch("/api/transcribe?language=" + encodeURIComponent(this.language), {
+        method: "POST", headers: { "Content-Type": "audio/wav" },
+        body: toWav(turn, rate), signal: pending.signal,
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Speech transcription failed.");
+      text = typeof data.text === "string" ? data.text.trim() : "";
+    } catch (err) {
+      error = err instanceof Error ? err.message : "Speech transcription failed.";
     }
-    if (this.listening) return;
-    if (!this.isSupported()) {
-      this.callbacks.onError("Voice input is unavailable. Please try Chrome or Edge.");
-      return;
-    }
-    this.listening = true;
-    this.finalText = "";
-    this.openRecognition();
+    if (this.pending !== pending || pending.signal.aborted) return;
+    this.pending = undefined;
+    if (text) this.callbacks.onTranscript(text);
+    else this.callbacks.onRecovering(error || "I didn’t catch that. Try saying it again.");
   }
-  private openRecognition() {
-    if (!this.listening) return;
-    const Recognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    const recognition = new Recognition();
-    this.recognition = recognition;
-    recognition.lang = this.language;
-    recognition.continuous = true;
-    recognition.interimResults = true;
-    recognition.maxAlternatives = 1;
-    let sessionFinal = "";
-    const prefix = this.finalText;
-    const current = () => this.listening && this.recognition === recognition;
-    recognition.onstart = () => {
-      if (!current()) return;
-      this.callbacks.onListeningStart?.();
-      // Recognition may restart on browser timeouts; keep the original silence deadline.
-      if (!this.silenceTimer) this.armSilence();
-    };
-    recognition.onspeechstart = () => {
-      if (!current()) return;
-      clearTimeout(this.turnTimer);
-      clearTimeout(this.silenceTimer);
-      this.silenceTimer = undefined;
-    };
-    recognition.onresult = (event: any) => {
-      if (!current()) return;
-      clearTimeout(this.turnTimer);
-      sessionFinal = "";
-      let interim = "";
-      for (let i = 0; i < event.results.length; i++) {
-        if (event.results[i].isFinal) sessionFinal += " " + event.results[i][0].transcript;
-        else interim += event.results[i][0].transcript;
-      }
-      this.retryCount = 0;
-      this.finalText = [prefix, sessionFinal.trim()].filter(Boolean).join(" ");
-      this.armSilence();
-      if (!interim.trim() && this.finalText.trim()) {
-        // A short pause groups sentence fragments without waiting for the silence prompt.
-        this.turnTimer = setTimeout(() => this.finishTurn(), 700);
-      }
-    };
-    recognition.onspeechend = () => { if (current()) this.armSilence(); };
-    recognition.onerror = (event: any) => {
-      if (!current() || event.error === "aborted" || event.error === "no-speech") return;
-      const code = String(event.error || "unknown");
-      console.warn("[Voice recognition]", code);
-      if (code === "network" && this.retryCount < 2) {
-        this.retryCount++;
-        clearTimeout(this.turnTimer);
-        clearTimeout(this.silenceTimer);
-        clearTimeout(this.restartTimer);
-        this.silenceTimer = undefined;
-        this.recognition = null;
-        recognition.abort();
-        this.callbacks.onRecovering?.(`Speech connection interrupted. Reconnecting (${this.retryCount}/2)…`);
-        this.restartTimer = setTimeout(() => this.openRecognition(), this.retryCount * 1000);
-        return;
-      }
-      this.stopListening();
-      const messages: Record<string, string> = {
-        "not-allowed": "Microphone access was blocked. Allow the microphone for this site, then start the call again.",
-        "service-not-allowed": "This browser does not allow its speech recognition service. Open this same address in Google Chrome or Microsoft Edge to use voice calls.",
-        "audio-capture": "No working microphone was found. Connect or enable a microphone and check that another app is not using it.",
-        "network": "The browser could not connect to its speech recognition service after two retries. Check your internet connection. If you are using the in-app preview, open this same address in Google Chrome or Microsoft Edge.",
-        "language-not-supported": "The speech service does not support the selected language on this device. Choose another language or try Chrome or Edge.",
-      };
-      this.callbacks.onError(`${messages[code] || "The browser could not start speech recognition. Try Chrome or Edge."} (${code})`);
-    };
-    recognition.onend = () => {
-      if (!current()) return;
-      this.restartTimer = setTimeout(() => this.openRecognition(), 250);
-    };
-    try { recognition.start(); }
-    catch {
-      this.stopListening();
-      this.callbacks.onError("Could not start the microphone. Please try again.");
-    }
-  }
-  stopListening() {
-    this.recording?.stop();
-    this.listening = false;
-    clearTimeout(this.silenceTimer);
-    clearTimeout(this.turnTimer);
-    clearTimeout(this.restartTimer);
-    this.silenceTimer = undefined;
-    const recognition = this.recognition;
-    this.recognition = null;
-    recognition?.abort();
-    this.finalText = "";
-  }
-  preparePlayback() { aiVoiceService.prepareCallPlayback(); }
+
   speak(text: string) {
-    this.stopListening();
     this.cancelSpeaking();
-    this.playing = true;
-    this.monitorPlayback();
-    const version = this.speechVersion;
-    if (typeof window === "undefined" || !window.speechSynthesis) {
-      this.callbacks.onError("Speech playback is unavailable in this browser.");
-      return;
-    }
-    this.callbacks.onSpeakingStart();
     let started = false;
-    this.unsubscribe = aiVoiceService.subscribe(evt => {
-      if (version !== this.speechVersion) return;
-      if (evt.state === "speaking" && evt.activeId === "voice-client-call") started = true;
-      if (evt.state === "idle" && (started || evt.error)) {
+    this.unsubscribe = aiVoiceService.subscribe(event => {
+      if (event.state === "speaking" && event.activeId === REPLY) {
+        started = true;
+        if (event.audible && !this.audible) {
+          this.audible = true;
+          this.callbacks.onSpeakingStart();
+        }
+      }
+      if (event.state === "idle" && (started || event.error)) {
         this.unsubscribe?.();
         this.unsubscribe = undefined;
-        this.playing = false;
-        this.recording?.setPlayback(false);
-        if (evt.error) this.callbacks.onPlaybackError(evt.error);
+        this.audible = false;
+        if (event.error) this.callbacks.onRecovering(event.error);
         else this.callbacks.onSpeakingEnd();
       }
     });
-    aiVoiceService.speak(text, "voice-client-call");
+    void aiVoiceService.speak(text, REPLY, this.language);
   }
+
   cancelSpeaking() {
-    this.playing = false;
-    this.recording?.setPlayback(false);
-    this.speechVersion++;
+    this.audible = false;
     this.unsubscribe?.();
     this.unsubscribe = undefined;
-    aiVoiceService.stop();
+    if (aiVoiceService.getActiveId() === REPLY) aiVoiceService.stop();
+  }
+
+  close() {
+    this.epoch++;
+    this.cancelSpeaking();
+    this.pending?.abort();
+    this.pending = undefined;
+    this.detector = undefined;
+    this.analyser?.disconnect();
+    this.analyser = undefined;
+    if (this.node) {
+      this.node.port.onmessage = null;
+      this.node.port.close();
+      this.node.disconnect();
+      this.node = undefined;
+    }
+    this.stream?.getTracks().forEach(track => track.stop());
+    this.stream = undefined;
+    void this.context?.close().catch(() => {});
+    this.context = undefined;
   }
 }

@@ -7,8 +7,8 @@ A multilingual AI wellbeing companion for everyday reflection, mood check-ins, a
 ## What you can do
 
 - **Talk or type:** chat in English, Hindi, Tamil, Telugu, or Nepali, with optional spoken replies.
-- **Have an ongoing voice call:** speak across multiple turns until you end the call. After five seconds of silence, a gentle check-in invites you to talk. Microphone mute pauses listening.
-- **Interrupt a reply:** speaking during playback stops the AI voice and prioritizes your next turn. Echo cancellation and a short audio buffer help preserve your opening words.
+- **Have an ongoing voice call:** speak across multiple turns until you end the call. Pause briefly to send a turn without tapping a button. The call uses one microphone stream until you end it; muting disables the capture track and discards the unfinished turn.
+- **Interrupt a reply:** speaking during playback stops the AI voice and prioritizes your next turn. You can also start a new turn while a reply is being prepared. Browser echo cancellation and a short audio buffer help preserve your opening words. Voice calls need HTTPS (or localhost) and a current AudioWorklet-capable browser.
 - **Hear female voices:** Jenny (English), Swara (Hindi), Pallavi (Tamil), Shruti (Telugu), and Hemkala (Nepali), using neural speech synthesis. A clearly labeled, AI-generated female portrait gives the call a visual presence; it is not lip-synchronized video.
 - **Check in with your mood:** quick and detailed check-ins, recent history, and contextual conversation suggestions. Low or Extremely low selections offer calming music, which starts only after permission.
 - **Take a small pause:** the responsive botanical landing page includes a mood preview, a one-minute breathing exercise, floating cards, and subtle 3D effects. New interface animations respect reduced-motion preferences.
@@ -152,3 +152,7 @@ The repository includes a Netlify Functions adapter for the Express API. Netlify
 On Netlify, female speech uses the Node.js Edge TTS client, retaining the same five female voices; no Python runtime is required. Python remains the local standalone backend's default speech path.
 
 Netlify Functions have execution and payload limits. The present demo store and rate limiter are in-memory and may reset or vary between function instances. This adapter does not turn the demo authentication or storage into a production system; the deployment boundaries above still apply. Client hang-up cancels local requests/playback, but upstream work may continue briefly after a proxy disconnect.
+
+### Testing the voice call
+
+Run `npm run test:voice --prefix frontend` for the voice turn detector and WAV encoder tests. For a device smoke test, open **Voice → Start voice conversation**, allow the microphone, and speak twice without tapping Done. Speak over the first reply and verify it stops and captures the new turn. Check both headset and speakerphone, then mute and end the call. Check that no audio is sent while muted and the browser releases the mic on hang-up. Try a Nepali/English sentence with **नेपाली** selected. The app reuses the existing chat safety pipeline and STT/TTS providers; it does not add a separate realtime API.
