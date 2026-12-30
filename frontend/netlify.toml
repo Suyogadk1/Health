@@ -9,7 +9,7 @@ const assert=require('node:assert/strict');
 async function test(){
  const scripts=[/[a-z]/i,/[ऀ-ॿ]/,/[஀-௿]/,/[ఀ-౿]/,/[ऀ-ॿ]/];
  for(const [i,language] of ['en-US','hi-IN','ta-IN','te-IN','ne-NP'].entries()){
-  if(language!=='en-US') continue;
+  if(language!=='hi-IN') continue;
   const body=JSON.stringify({conversationId:crypto.randomUUID(),language,voiceCall:false,message:'How can I relax after a busy day?'});
   const res=await handler({path:'/.netlify/functions/mindcare/api/chat',httpMethod:'POST',headers:{'content-type':'application/json'},body},{});
   const data=JSON.parse(res.body);
