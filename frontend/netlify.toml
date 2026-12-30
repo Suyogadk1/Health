@@ -13,7 +13,7 @@ async function test(){
   const res=await handler({path:'/.netlify/functions/mindcare/api/chat',httpMethod:'POST',headers:{'content-type':'application/json'},body},{});
   const data=JSON.parse(res.body);
   console.log(language,res.statusCode,data.provider,data.model);
-  assert(res.statusCode===200 && data.provider && data.provider!=="Mindful Local" && data.provider!=="Safety Guardrail" && scripts[i].test(data.reply));
+  assert(res.statusCode===200 && !data.offlineReason && data.provider && data.provider!=="Mindful Local" && data.provider!=="Safety Guardrail" && scripts[i].test(data.reply));
  }
 }
 test().catch(()=>{console.error('Live chat integration failed');process.exitCode=1});
