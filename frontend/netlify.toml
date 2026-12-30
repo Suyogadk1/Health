@@ -9,8 +9,8 @@ const assert=require('node:assert/strict');
 async function test(){
  const scripts=[/[a-z]/i,/[ऀ-ॿ]/,/[஀-௿]/,/[ఀ-౿]/,/[ऀ-ॿ]/];
  for(const [i,language] of ['en-US','hi-IN','ta-IN','te-IN','ne-NP'].entries()){
-  if(language!=='ne-NP') continue;
-  const body=JSON.stringify({conversationId:crypto.randomUUID(),language,voiceCall:i%2===1,message:language==='ne-NP'?'Aaja mero din dherai byasta thiyo. Ma kasari aaram garna sakchu?':'How can I relax after a busy day?'});
+  if(language!=='en-US') continue;
+  const body=JSON.stringify({conversationId:crypto.randomUUID(),language,voiceCall:false,message:'How can I relax after a busy day?'});
   const res=await handler({path:'/.netlify/functions/mindcare/api/chat',httpMethod:'POST',headers:{'content-type':'application/json'},body},{});
   const data=JSON.parse(res.body);
   console.log(language,res.statusCode,data.provider,data.model);
