@@ -42,7 +42,8 @@ function getProviderLabel(provider?: string): string {
   if (provider.includes("Gemini 1")) return "Gemini 1";
   if (provider.includes("Gemini 2")) return "Gemini 2";
   if (provider.includes("Gemini")) return "Gemini";
-  if (provider.includes("Grok") || provider.includes("Groq")) return "Grok";
+  if (provider.includes("Groq")) return "Groq";
+  if (provider.includes("Grok")) return "Grok";
   if (provider.includes("Nemotron")) return "Nemotron";
   if (provider.includes("Mindful Local")) return "Mindful Local";
   if (provider.includes("Safety")) return "Safety Guardrail";
@@ -58,10 +59,7 @@ export function MessageBubble({ message }: { message: Message }) {
   const { isSpeaking, activeId, toggle, isSupported: voiceSupported } = useAIVoice();
   const isVoiceActive = isSpeaking && activeId === message.id;
 
-  // Primary chat tier is Gemini 1 (or Gemini).
-  // A failover occurred if multiple attempts were made (runtime failover),
-  // OR if the provider that answered is a secondary/failover/fallback tier (config-time failover, e.g. primary key disabled).
-  const isPrimary = (providerLabel === "Gemini 1" || providerLabel === "Gemini") && attempts.length <= 1;
+  const isPrimary = attempts.length <= 1 && providerLabel !== "Mindful Local";
   const isFailover = !isPrimary && Boolean(providerLabel) && providerLabel !== "Safety Guardrail";
 
   // 1. User Message (Right-aligned bubble)

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { MultiAIProvider } from "../src/lib/ai/multiProvider";
+import { MultiAIProvider, runProviderPool } from "../src/lib/ai/multiProvider";
 import { VOICE_SAMPLES } from "../../frontend/src/lib/voice/languages";
 import { aiVoiceService } from "../../frontend/src/lib/voice/aiVoiceService";
 
@@ -17,8 +17,18 @@ async function main() {
   process.env.NVIDIA_API_KEY = "test";
   const pool = new MultiAIProvider().getEvaluationProviders();
   assert.deepEqual(pool.map(p => p.id), ["gemini-1","gemini-backup","groq","grok","nemotron"]);
+  const local = { name: "local", generate: async () => "offline" };
+  const empty = await runProviderPool([], [], "", local);
+  assert.equal(empty.offlineReason, "unconfigured");
+  for (const [failure, reason] of [["provider_timeout","timeout"], ["(429)","rate_limit"], ["(401)","credentials"]]) {
+    const provider = { name: "test", generate: async (): Promise<string> => { throw new Error(failure); } };
+    const result = await runProviderPool([{ ...pool[0], provider }], [], "", local);
+    assert.equal(result.offlineReason, reason);
+  }
   delete process.env.NVIDIA_API_KEY;
   process.env.NETLIFY = "true";
+  assert.deepEqual(new MultiAIProvider().getEvaluationProviders().map(p => p.id),
+    ["gemini-backup", "groq", "gemini-1", "grok"]);
   const { handler } = await import("../netlify/functions/mindcare");
   const realFetch = global.fetch;
   let code = "en-US", mode = "gemini", narrated = "";
@@ -69,7 +79,7 @@ async function main() {
       aiVoiceService.saveSettings({language});
       for (const voiceCall of [false,true]) {
         const data = await post("chat",{language,voiceCall,message:text,conversationId:crypto.randomUUID()});
-        assert.equal(data.provider,"Gemini 1 (Primary)");
+        assert.equal(data.model,"gemini-3.1-flash-lite");
         assert.equal(data.reply,text);
         narrated = "";
         await aiVoiceService.speak(data.reply,voiceCall?"voice-client-call":"chat");
@@ -90,6 +100,7 @@ async function main() {
     mode="offline";
     const fallback = await post("chat",turn);
     assert.equal(fallback.provider,"Mindful Local");
+    assert.equal(fallback.offlineReason,"unavailable");
     assert.match(fallback.reply,/अहिले/);
   } finally {
     global.fetch = realFetch;

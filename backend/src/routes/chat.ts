@@ -105,6 +105,7 @@ chatRouter.post("/", requireAuth, async (req: AuthenticatedRequest, res: Respons
       agentBLevel: r.agentBLevel,
       overridden: r.overridden,
       provider: r.provider,
+      offlineReason: recordedDraft?.offlineReason,
       model: r.model,
       attempts: r.attempts,
       interconnectedChats: r.interconnectedChats,

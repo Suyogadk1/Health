@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Sparkles, AlertTriangle, Phone } from "lucide-react";
-import { CHAT_LANGUAGES } from "@/lib/voice/languages";
+import { CHAT_LANGUAGES, offlineNotice } from "@/lib/voice/languages";
 import { useAIVoice } from "@/hooks/useAIVoice";
 import { VoiceAvatar } from "./VoiceAvatar";
 import { VoiceControls } from "./VoiceControls";
@@ -147,6 +147,7 @@ export function VoiceClient({ isGuest = false }: { isGuest?: boolean }) {
       if (!callActive.current || version !== callVersion.current) return;
       if (typeof data.reply !== "string" || !data.reply.trim()) throw new Error("Empty reply");
       busy.current = false;
+      setError(offlineNotice(data.offlineReason));
       setLastReply(data.reply);
       serviceRef.current?.speak(data.reply);
     } catch {

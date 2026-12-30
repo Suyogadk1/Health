@@ -4,6 +4,17 @@ export const CHAT_LANGUAGES = [
   { code: "ne-NP", name: "Nepali / नेपाली" },
 ] as const;
 
+export function offlineNotice(reason: unknown): string | null {
+  switch (reason) {
+    case "unconfigured": return "Offline mode. The server has no chat provider configured.";
+    case "credentials": return "Offline mode. The AI providers rejected the server’s credentials.";
+    case "rate_limit": return "Offline mode. An AI provider reached its request limit. Try again later.";
+    case "timeout": return "Offline mode. An AI provider took too long to respond. Try again shortly.";
+    case "unavailable": return "Offline mode. No AI provider returned a reply. Please try again later.";
+    default: return null;
+  }
+}
+
 export const VOICE_SAMPLES: Record<string, string> = {
   "en-US": "Hello, I'm here to listen. How are you today?",
   "hi-IN": "नमस्ते। मैं आपकी बात सुनने के लिए यहाँ हूँ। आज आप कैसे हैं?",

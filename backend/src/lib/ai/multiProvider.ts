@@ -54,6 +54,7 @@ export async function runProviderPool(
   fallbackModel = "offline-mindful-engine"
 ): Promise<GenerationResult> {
   const attempts: string[] = [];
+  const failures: string[] = [];
 
   // All retries share one deadline. Leave time for the reviewer after generation.
   const limited = isNetlifyFunction();
@@ -67,7 +68,9 @@ export async function runProviderPool(
       if (reply && reply.trim().length > 0) {
         return { reply, provider: entry.name, model: entry.model, attempts };
       }
-    } catch (err: any) {
+      failures.push("empty");
+    } catch (err) {
+      failures.push(failureCategory(err));
       console.warn(
         `[runProviderPool] ${entry.name} failed (${failureCategory(err)}). Failing over to next provider...`
       );
@@ -80,6 +83,11 @@ export async function runProviderPool(
     reply: fallbackReply,
     provider: "Mindful Local",
     model: fallbackModel,
+    offlineReason: !pool.length ? "unconfigured"
+      : failures.includes("timeout") ? "timeout"
+      : failures.includes("http_429") ? "rate_limit"
+      : failures.every(f => f === "http_401" || f === "http_403") ? "credentials"
+      : "unavailable",
     attempts,
   };
 }
@@ -221,8 +229,17 @@ export class MultiAIProvider implements AIProvider {
       return grok ? [grok, ...others] : others;
     }
 
-    // Default: failover in order of registration (Gemini 1 -> Gemini 2 -> Grok)
-    return [...this.providers];
+    const pool = [...this.providers];
+    if (isNetlifyFunction() && pool[0].model === "gemini-3.6-flash") {
+      const lite = pool.findIndex(p => p.model === "gemini-3.1-flash-lite");
+      if (lite > 0) pool.unshift(...pool.splice(lite, 1));
+    }
+    // With an 11s total budget, two 7s Gemini timeouts can starve every other vendor.
+    if (isNetlifyFunction() && pool[0].id.startsWith("gemini-")) {
+      const independent = pool.findIndex(p => !p.id.startsWith("gemini-"));
+      if (independent > 1) pool.splice(1, 0, ...pool.splice(independent, 1));
+    }
+    return pool;
   }
 
   async generateWithDetails(

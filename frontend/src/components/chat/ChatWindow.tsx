@@ -29,7 +29,7 @@ import {
 } from "lucide-react";
 import { MessageBubble } from "./MessageBubble";
 import { TypingIndicator } from "./TypingIndicator";
-import { CHAT_LANGUAGES, VOICE_SAMPLES } from "@/lib/voice/languages";
+import { CHAT_LANGUAGES, VOICE_SAMPLES, offlineNotice } from "@/lib/voice/languages";
 import { ChatInput } from "./ChatInput";
 import { BackButton } from "@/components/navigation/BackButton";
 import { createClient } from "@/lib/supabase/client";
@@ -352,6 +352,7 @@ export function ChatWindow({
       const data = await res.json();
       if (typeof data.reply !== "string" || !data.reply.trim()) throw new Error("The server returned no reply. Please export this chat before leaving.");
 
+      setError(offlineNotice(data.offlineReason));
       const assistantMsgId = `local-${Date.now()}-assistant`;
       setMessages((prev) => [
         ...prev,
