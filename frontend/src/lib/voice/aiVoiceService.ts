@@ -1,5 +1,7 @@
 "use client";
 
+import { CHAT_LANGUAGES } from "./languages";
+
 export interface VoiceProfile {
   id: string;
   name: string;
@@ -143,13 +145,22 @@ class AIVoiceService {
     try {
       const stored = localStorage.getItem(SETTINGS_STORAGE_KEY);
       if (stored) {
-        this.settings = { ...this.settings, ...JSON.parse(stored) };
+        this.applySettings(JSON.parse(stored));
       }
     } catch {}
   }
 
+  private applySettings(updates: Partial<VoiceSettings>) {
+    const next = { ...this.settings, ...updates };
+    if (!CHAT_LANGUAGES.some(({ code }) => code === next.language)) {
+      next.language = CHAT_LANGUAGES[0].code;
+      next.voiceURI = undefined;
+    }
+    this.settings = next;
+  }
+
   public saveSettings(updates: Partial<VoiceSettings>) {
-    this.settings = { ...this.settings, ...updates };
+    this.applySettings(updates);
     if (typeof window !== "undefined") {
       try {
         localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(this.settings));

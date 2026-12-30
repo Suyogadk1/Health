@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { MultiAIProvider, runProviderPool } from "../src/lib/ai/multiProvider";
-import { VOICE_SAMPLES } from "../../frontend/src/lib/voice/languages";
+import { CHAT_LANGUAGES, VOICE_SAMPLES } from "../../frontend/src/lib/voice/languages";
 import { aiVoiceService } from "../../frontend/src/lib/voice/aiVoiceService";
 
 async function main() {
@@ -30,6 +30,10 @@ async function main() {
   assert.deepEqual(new MultiAIProvider().getEvaluationProviders().map(p => p.id),
     ["gemini-backup", "groq", "gemini-1", "grok"]);
   const { handler } = await import("../netlify/functions/mindcare");
+  assert.deepEqual(CHAT_LANGUAGES.map(l => l.code), Object.keys(VOICE_SAMPLES));
+  aiVoiceService.saveSettings({language:"unsupported", voiceURI:"stale"});
+  assert.equal(aiVoiceService.getSettings().language, CHAT_LANGUAGES[0].code);
+  assert.equal(aiVoiceService.getSettings().voiceURI, undefined);
   const realFetch = global.fetch;
   let code = "en-US", mode = "gemini", narrated = "";
   const names = ["English", "Hindi", "Tamil", "Telugu", "Nepali"];
