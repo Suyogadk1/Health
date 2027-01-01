@@ -203,7 +203,7 @@ export class VoiceService {
     this.playing = true;
     this.monitorPlayback();
     const version = this.speechVersion;
-    if (typeof window === "undefined" || !window.speechSynthesis) {
+    if (!aiVoiceService.isSupported()) {
       this.callbacks.onError("Speech playback is unavailable in this browser.");
       return;
     }

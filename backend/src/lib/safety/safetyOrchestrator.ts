@@ -1,4 +1,4 @@
-import { boundedCall, failureCategory } from "../ai/boundedCall";
+import { boundedCall, failureCategory, isNetlifyFunction } from "../ai/boundedCall";
 import { assessRisk } from "./riskAssessment";
 import type { RiskAssessment, RiskLevel } from "./safetyTypes";
 import type { AIProvider, ChatMessage } from "../ai/provider";
@@ -138,7 +138,7 @@ export async function reviewAndFinalize(
 
   if (options.reviewerProvider) {
     try {
-      const result = await llmReviewDraft(options.reviewerProvider, userMessage, draftReply, options.timeoutMs ?? 12000);
+      const result = await llmReviewDraft(options.reviewerProvider, userMessage, draftReply, options.timeoutMs ?? (isNetlifyFunction() ? 5000 : 12000));
       reviewStatus = result.invalidResponse ? "invalid_response" : "success";
       agentBLevel = result.level;
       agentBReasoning = result.reasoning;

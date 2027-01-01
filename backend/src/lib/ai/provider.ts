@@ -13,4 +13,5 @@ export interface GenerationResult {
   provider: string;
   model?: string;
   attempts?: string[];
+  offlineReason?: "unconfigured" | "timeout" | "rate_limit" | "credentials" | "unavailable";
 }

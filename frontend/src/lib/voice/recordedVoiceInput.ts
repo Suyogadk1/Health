@@ -161,7 +161,7 @@ export class RecordedVoiceInput {
             }
             const audio = wav(chunks);
             this.release();
-            const res = await fetch(`/api/transcribe?language=${encodeURIComponent(language)}`, {
+            const res = await fetch(`${process.env.NEXT_PUBLIC_MINDCARE_PREFIX || ""}/api/transcribe?language=${encodeURIComponent(language)}`, {
               method: "POST", headers: { "Content-Type": "audio/wav" },
               body: audio, signal: this.request.signal,
             });

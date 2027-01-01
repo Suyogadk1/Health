@@ -188,7 +188,7 @@ export function assessRisk(text: string): RiskAssessment {
 // any classifier failure falls back to the regex result (never lowers risk).
 import type { AIProvider } from "../ai/provider";
 import type { RiskLevel, ClassifierTrace } from "./safetyTypes";
-import { boundedCall, failureCategory } from "../ai/boundedCall";
+import { boundedCall, failureCategory, isNetlifyFunction } from "../ai/boundedCall";
 
 const CLASSIFIER_PROMPT = `You classify the emotional-risk level of a message sent to a mental-wellbeing chat app. Users write English, Hindi, or Hinglish (Hindi in Roman script), often indirectly.
 Respond with strict JSON only: {"level":"none"|"moderate"|"high","reasoning":"one short sentence"}
@@ -203,7 +203,7 @@ const ORDER: Record<RiskLevel, number> = { none: 0, moderate: 1, high: 2 };
 export async function assessRiskHybrid(
   text: string,
   classifier?: AIProvider,
-  timeoutMs = 30000
+  timeoutMs = isNetlifyFunction() ? 5000 : 30000
 ): Promise<RiskAssessment & { source: "regex" | "llm" | "regex+llm-failed"; classifierTrace: ClassifierTrace }> {
   const regex = assessRisk(text);
   if (regex.level === "high" || !classifier) return { ...regex, source: "regex", classifierTrace: { status: "not_called", elapsedMs: 0, bypassReason: regex.level === "high" ? "rules_high" : "not_configured" } };
